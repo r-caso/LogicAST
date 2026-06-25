@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// Copyright (C) 2025-2026 Ramiro Caso
 #pragma once
 
 #include <cstdint>
