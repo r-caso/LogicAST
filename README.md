@@ -27,9 +27,7 @@ It represents AST nodes as value types wrapped in a standard `std::variant`, pro
 ```
 LogicAST/
 ├── include/
-│   └── LogicAST/
-│       ├── LogicAST.hpp
-│       └── expression/expression.hpp
+│   └── LogicAST/LogicAST.hpp
 ├── tests/expression_test.cpp
 ├── cmake/LogicASTConfig.cmake.in
 └── CMakeLists.txt
@@ -106,7 +104,7 @@ All types live in the `ast` namespace. Node constructors are private; all constr
 
 ```cpp
 using Expression = std::variant<
-    Atomic,
+    std::unique_ptr<Atomic>,
     std::unique_ptr<Identity>,
     std::unique_ptr<Predication>,
     std::unique_ptr<Unary>,
@@ -115,7 +113,7 @@ using Expression = std::variant<
 >;
 ```
 
-`Atomic` is stored by value (it is a leaf with no sub-expressions). All recursive nodes are behind `unique_ptr` to keep `sizeof(Expression)` bounded. `Expression` is therefore **move-only**. For shared ownership, replace `unique_ptr` with `shared_ptr`.
+All recursive nodes are behind `unique_ptr` to keep `sizeof(Expression)` bounded. `Expression` is therefore **move-only**.
 
 ### Factory Functions
 
@@ -152,8 +150,8 @@ ctx.variable_tag = "VARIABLE";
 // Define a recursive pretty-printer using std::visit and ast::overloaded.
 std::string format_expression(const ast::Expression& expr) {
     return std::visit(ast::overloaded{
-        [](const ast::Atomic& node) {
-            return node.literal;
+        [](const std::unique_ptr<ast::Atomic>& node) {
+            return node->literal;
         },
         [](const std::unique_ptr<ast::Identity>& node) {
             return std::format("{} = {}", node->lhs.literal, node->rhs.literal);
@@ -205,29 +203,51 @@ Notice that the visitor uses `node->op.literal` directly for formatting. There i
 ## Integration and Installation
 
 ### Requirements
-- **CMake** ≥ 3.25
+- **CMake** ≥ 3.25 (optional, only if using CMake/FetchContent/Installation targets)
 - **C++23** compatible compiler (MSVC 19.36+, GCC 13+, Clang 16+)
 
-### Subdirectory Integration (CMake)
-Drop the repository into your project (e.g. as a Git submodule under `extern/LogicAST`) and link against it:
+LogicAST is a header-only library, which can be integrated into your project in three different ways:
+
+### 1. FetchContent Integration (CMake)
+The easiest way to integrate LogicAST into your CMake project is using `FetchContent`. Add the following to your `CMakeLists.txt`:
 
 ```cmake
-add_subdirectory(extern/LogicAST)
+include(FetchContent)
+FetchContent_Declare(
+    LogicAST
+    GIT_REPOSITORY https://github.com/r-caso/LogicAST.git
+    GIT_TAG        v0.2.0 # Or specify a git commit hash / branch
+)
+FetchContent_MakeAvailable(LogicAST)
+```
+
+Then, link against the interface target:
+
+```cmake
 target_link_libraries(MyProjectTarget PRIVATE LogicAST::LogicAST)
 ```
 
-### Installation
-To install the headers system-wide:
+*(Alternatively, you can add the library as a subdirectory via `add_subdirectory(extern/LogicAST)` and link against `LogicAST::LogicAST`)*
+
+### 2. Manual Header Copy
+Since LogicAST is a header-only library, you can simply copy the header folder into your project's search path without using CMake:
+1. Copy the `include/LogicAST` directory (which contains `LogicAST.hpp`) from this repository to your project's header or third-party include directory (e.g., `include/` or `third_party/`).
+2. Make sure this folder is in your compiler's header search paths (e.g., via `target_include_directories(MyProjectTarget PRIVATE third_party/)` in CMake or using the `-I` flag in your compiler options).
+
+The header `LogicAST.hpp` is also provided as an asset of the release.
+
+### 3. System-Wide Installation
+Because LogicAST is header-only, no compilation is required. To install the headers system-wide:
 
 ```bash
-mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-cmake --build .
-cmake --install . --prefix /usr/local
+# Configure the project
+cmake -B build
+
+# Install the headers
+cmake --install build --prefix /usr/local
 ```
 
-### Package Integration (CMake)
-After installation, find and consume the package directly:
+After installation, you can locate and consume the package directly using `find_package` in your project's `CMakeLists.txt`:
 
 ```cmake
 find_package(LogicAST REQUIRED)
