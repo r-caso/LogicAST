@@ -203,7 +203,7 @@ Notice that the visitor uses `node->op.literal` directly for formatting. There i
 ## Integration and Installation
 
 ### Requirements
-- **CMake** ≥ 3.25 (optional, only if using CMake/FetchContent/Installation targets)
+- **CMake** ≥ 3.21 (optional, only if using CMake/FetchContent/Installation targets)
 - **C++23** compatible compiler (MSVC 19.36+, GCC 13+, Clang 16+)
 
 LogicAST is a header-only library, which can be integrated into your project in three different ways:
@@ -216,7 +216,7 @@ include(FetchContent)
 FetchContent_Declare(
     LogicAST
     GIT_REPOSITORY https://github.com/r-caso/LogicAST.git
-    GIT_TAG        v0.2.0 # Or specify a git commit hash / branch
+    GIT_TAG        v1.0.0
 )
 FetchContent_MakeAvailable(LogicAST)
 ```
