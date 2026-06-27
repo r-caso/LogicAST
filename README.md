@@ -1,6 +1,6 @@
 # LogicAST
 
-LogicAST is a C++23 **header-only Abstract Syntax Tree (AST)** library for representing logical expressions. 
+LogicAST is a C++23 **header-only Abstract Syntax Tree (AST)** library for representing logical expressions.
 
 It represents AST nodes as value types wrapped in a standard `std::variant`, providing strict type safety, zero dynamic polymorphism overhead, and clean compile-time dispatch via `std::visit`.
 
@@ -10,13 +10,15 @@ It represents AST nodes as value types wrapped in a standard `std::variant`, pro
 
 - **Pure Header-Only Library:** Trivial integration, zero compiled symbol linkage or DLL export issues.
 - **Modern Value Semantics:** Uses `std::variant` and smart pointers (`std::unique_ptr`) to define recursion with strong single-ownership semantics.
+- **Open, Runtime-Extensible Type System:** Term types (variable, constant, pronoun, trace, …), operator names (negation, necessity, belief, …), and quantifier names (universal, existential, most, …) are registered at runtime via `TypeRegistry`. No enums, no recompilation to add a new logical category.
+- **Validated Construction:** All type tags are validated against their registry at node-construction time. Unknown tags throw `std::invalid_argument` immediately rather than silently propagating into inference.
 - **AST Nodes** for:
   - **Atomic Propositions** (`Atomic`)
   - **Identity/Equality Relations** (`Identity`)
   - **Predicates and Terms** (`Predication`, `Term`)
   - **Logical Connectives and Modalities** (`Unary` and `Binary` operators)
-  - **Quantified Formulas** (`Quantification` using universal/existential quantifiers)
-- **Extensible Visitor Pattern:** No boilerplate base classes; write custom visitor engines easily using compile-time static dispatch (`std::visit` and the built-in `overloaded` utility helper).
+  - **Quantified Formulas** (`Quantification`)
+- **Extensible Visitor Pattern:** No boilerplate base classes; write custom visitor engines using compile-time static dispatch (`std::visit` and the built-in `overloaded` utility helper).
 
 ---
 
@@ -35,12 +37,73 @@ LogicAST/
 
 ---
 
+## Core Concepts
+
+### ParseContext
+
+Before constructing any AST node, create a `ParseContext` and register every type tag your language uses. The context is then passed to all factory functions, which validate their inputs against it.
+
+```cpp
+ast::ParseContext ctx;
+
+// Register all term types your language defines.
+ctx.term_types.register_type("CONSTANT");
+ctx.term_types.register_type("VARIABLE");
+ctx.term_types.register_type("PRONOUN");
+// Extensions require no changes to the library:
+ctx.term_types.register_type("TRACE");
+
+// Register operator semantic names (arity is encoded by Unary vs Binary).
+ctx.operator_names.register_type("NEGATION");
+ctx.operator_names.register_type("CONJUNCTION");
+ctx.operator_names.register_type("NECESSITY");   // modal
+ctx.operator_names.register_type("BELIEF");      // epistemic
+
+// Register quantifier names.
+ctx.quantifier_names.register_type("UNIVERSAL");
+ctx.quantifier_names.register_type("EXISTENTIAL");
+ctx.quantifier_names.register_type("MOST");      // generalised
+
+// Declare which term type tag marks a bindable variable.
+ctx.variable_tag = "VARIABLE";
+```
+
+`ParseContext` is typically a member of your parser class and lives for the duration of parsing.
+
+### Operator and Quantifier
+
+Both are plain structs with two fields:
+
+- `name` — the semantic identity used by inference and tree comparison (e.g. `"NEGATION"`, `"UNIVERSAL"`). This is the field validated against the registry.
+- `literal` — the surface symbol kept for pretty-printing and round-tripping (e.g. `"¬"`, `"∀"`). It plays no role in tree structure or inference.
+
+```cpp
+ast::Operator negation{"NEGATION", "¬"};
+ast::Operator necessity{"NECESSITY", "□"};
+ast::Quantifier universal{"UNIVERSAL", "∀"};
+```
+
+### Term
+
+A `Term` carries a `literal` (its identity — two terms with different literals are different terms even if they share a type) and an open `type` tag. Use `is_type()` at call sites rather than comparing the string directly.
+
+```cpp
+ast::Term x{"x", "VARIABLE"};
+ast::Term c{"c", "CONSTANT"};
+ast::Term t{"t_i", "TRACE"};   // extended type, registered above
+
+x.is_type("VARIABLE"); // true
+x.is_type("TRACE");    // false
+```
+
+---
+
 ## AST Nodes & Factory Functions
 
-All expression nodes are defined under the namespace `iif_sadaf::talk::LogicAST`.
+All types live in the `ast` namespace. Node constructors are private; all construction goes through the factory functions below, which validate inputs before constructing.
 
-### 1. The `Expression` Variant
-An expression is a sum type represented as a variant of concrete structs (or pointers to them to enable recursion):
+### The `Expression` Variant
+
 ```cpp
 using Expression = std::variant<
     Atomic,
@@ -52,41 +115,50 @@ using Expression = std::variant<
 >;
 ```
 
-### 2. Available Nodes and Factories
+`Atomic` is stored by value (it is a leaf with no sub-expressions). All recursive nodes are behind `unique_ptr` to keep `sizeof(Expression)` bounded. `Expression` is therefore **move-only**. For shared ownership, replace `unique_ptr` with `shared_ptr`.
 
-| Node Struct | Constructor & Description | Factory Function |
+### Factory Functions
+
+| Factory | Signature | Description |
 |---|---|---|
-| `Atomic` | `Atomic(std::string literal)`<br>Represents an atomic proposition (e.g., $p$, $q$). | `make_atomic(std::string name)` |
-| `Unary` | `Unary(Operator op, Expression scope)`<br>One operator scope (e.g., negation, tense, modality). | `make_unary(Operator op, Expression scope)` |
-| `Binary` | `Binary(Operator op, Expression lhs, Expression rhs)`<br>Two operand scopes (e.g., conjunction, disjunction, conditionals). | `make_binary(Operator op, Expression lhs, Expression rhs)` |
-| `Predication` | `Predication(std::string predicate, std::vector<Term> arguments)`<br>Relational predicate with terms. | `make_predication(std::string predicate, std::vector<Term> arguments)` |
-| `Identity` | `Identity(Term lhs, Term rhs)`<br>Equality relation between terms. | `make_identity(Term lhs, Term rhs)` |
-| `Quantification` | `Quantification(Quantifier quantifier, Term variable, Expression scope)`<br>Quantifies a term over a scope. | `make_quantification(Quantifier quantifier, Term variable, Expression scope)` |
+| `make_atomic` | `make_atomic(std::string literal)` | Leaf proposition. No context needed; atoms carry no type tags. |
+| `make_identity` | `make_identity(ctx, Term lhs, Term rhs)` | $t_1 = t_2$. Validates both term types. |
+| `make_predication` | `make_predication(ctx, std::string predicate, std::vector<Term> arguments)` | $P(t_1, \ldots, t_n)$. Validates all argument term types. |
+| `make_unary` | `make_unary(ctx, Operator op, Expression scope)` | $\mathit{op}\; \varphi$. Validates operator name. |
+| `make_binary` | `make_binary(ctx, Operator op, Expression lhs, Expression rhs)` | $\varphi\; \mathit{op}\; \psi$. Validates operator name. |
+| `make_quantification` | `make_quantification(ctx, Quantifier q, Term variable, Expression scope)` | $Q\, x.\, \varphi$. Validates quantifier name, term type, and that the variable carries `ctx.variable_tag`. |
+
+All factory functions throw `std::invalid_argument` if any type tag is not registered in `ctx`, or if `make_quantification` receives a non-variable term.
 
 ---
 
 ## Usage Example
 
-The following example demonstrates how to construct the formula $\forall x (P(x) \land \neg Q(x))$ and write a custom external formatter to print it:
+The following example constructs the formula $\forall x\, (P(x) \land \neg Q(x))$ and pretty-prints it using a custom visitor:
 
 ```cpp
 #include <iostream>
 #include <format>
-#include <numeric>
 #include <LogicAST/LogicAST.hpp>
 
-namespace talk = iif_sadaf::talk::LogicAST;
+// Set up language context.
+ast::ParseContext ctx;
+ctx.term_types.register_type("VARIABLE");
+ctx.operator_names.register_type("NEGATION");
+ctx.operator_names.register_type("CONJUNCTION");
+ctx.quantifier_names.register_type("UNIVERSAL");
+ctx.variable_tag = "VARIABLE";
 
-// Define a simple custom printer using std::visit and talk::overloaded
-std::string format_expression(const talk::Expression& expr) {
-    return std::visit(talk::overloaded {
-        [](const talk::Atomic& node) {
+// Define a recursive pretty-printer using std::visit and ast::overloaded.
+std::string format_expression(const ast::Expression& expr) {
+    return std::visit(ast::overloaded{
+        [](const ast::Atomic& node) {
             return node.literal;
         },
-        [](const std::unique_ptr<talk::Identity>& node) {
+        [](const std::unique_ptr<ast::Identity>& node) {
             return std::format("{} = {}", node->lhs.literal, node->rhs.literal);
         },
-        [](const std::unique_ptr<talk::Predication>& node) {
+        [](const std::unique_ptr<ast::Predication>& node) {
             std::string args;
             for (size_t i = 0; i < node->arguments.size(); ++i) {
                 if (i > 0) args += ", ";
@@ -94,57 +166,50 @@ std::string format_expression(const talk::Expression& expr) {
             }
             return std::format("{}({})", node->predicate, args);
         },
-        [](const std::unique_ptr<talk::Unary>& node) {
-            std::string op_str = (node->op == talk::Operator::NEGATION) ? "¬" : "[OP]";
-            return std::format("{}{}", op_str, format_expression(node->scope));
+        [](const std::unique_ptr<ast::Unary>& node) {
+            return node->op.literal + format_expression(node->scope);
         },
-        [](const std::unique_ptr<talk::Binary>& node) {
-            std::string op_str;
-            switch(node->op) {
-                case talk::Operator::CONJUNCTION: op_str = " ∧ "; break;
-                case talk::Operator::DISJUNCTION: op_str = " ∨ "; break;
-                case talk::Operator::CONDITIONAL: op_str = " → "; break;
-                default: op_str = " ? "; break;
-            }
-            return std::format("({}{}{})", 
-                               format_expression(node->lhs), 
-                               op_str, 
-                               format_expression(node->rhs));
+        [](const std::unique_ptr<ast::Binary>& node) {
+            return std::format("({} {} {})",
+                format_expression(node->lhs),
+                node->op.literal,
+                format_expression(node->rhs));
         },
-        [](const std::unique_ptr<talk::Quantification>& node) {
-            std::string q_str = (node->quantifier == talk::Quantifier::UNIVERSAL) ? "∀" : "∃";
-            return std::format("{}{} {}", q_str, node->variable.literal, format_expression(node->scope));
+        [](const std::unique_ptr<ast::Quantification>& node) {
+            return std::format("{}{} {}",
+                node->quantifier.literal,
+                node->variable.literal,
+                format_expression(node->scope));
         }
     }, expr);
 }
 
 int main() {
-    // 1. Build: ∀x (P(x) ∧ ¬Q(x))
-    auto x = talk::Term{"x", talk::Term::Type::VARIABLE};
-    
-    auto px = talk::make_predication("P", { x });
-    auto qx = talk::make_predication("Q", { x });
-    auto not_qx = talk::make_unary(talk::Operator::NEGATION, std::move(qx));
-    
-    auto conj = talk::make_binary(talk::Operator::CONJUNCTION, std::move(px), std::move(not_qx));
-    auto formula = talk::make_quantification(talk::Quantifier::UNIVERSAL, x, std::move(conj));
+    ast::Term x{"x", "VARIABLE"};
 
-    // 2. Format and print
+    auto px      = ast::make_predication(ctx, "P", {x});
+    auto qx      = ast::make_predication(ctx, "Q", {x});
+    auto not_qx  = ast::make_unary(ctx, {"NEGATION", "¬"}, std::move(qx));
+    auto conj    = ast::make_binary(ctx, {"CONJUNCTION", "∧"}, std::move(px), std::move(not_qx));
+    auto formula = ast::make_quantification(ctx, {"UNIVERSAL", "∀"}, x, std::move(conj));
+
     std::cout << "Formula: " << format_expression(formula) << "\n";
     // Output: Formula: ∀x (P(x) ∧ ¬Q(x))
 }
 ```
+
+Notice that the visitor uses `node->op.literal` directly for formatting. There is no switch over operator names; the surface symbol is stored where it belongs — on the operator itself.
 
 ---
 
 ## Integration and Installation
 
 ### Requirements
-- **CMake** $\ge$ 3.25
+- **CMake** ≥ 3.25
 - **C++23** compatible compiler (MSVC 19.36+, GCC 13+, Clang 16+)
 
 ### Subdirectory Integration (CMake)
-You can drop the repository into your project (e.g. as a Git submodule under `extern/LogicAST`) and link against it:
+Drop the repository into your project (e.g. as a Git submodule under `extern/LogicAST`) and link against it:
 
 ```cmake
 add_subdirectory(extern/LogicAST)
@@ -173,25 +238,20 @@ target_link_libraries(MyProjectTarget PRIVATE LogicAST::LogicAST)
 
 ## Testing
 
-The project includes a GoogleTest-based unit test suite located in `tests/expression_test.cpp`. The test build target is configured to run automatically if the library is compiling as the top-level project.
-
-### Build and Run Tests
-Run the following commands from the project root directory:
+The project includes a GoogleTest-based unit test suite in `tests/expression_test.cpp`.
 
 ```bash
-# 1. Configure and generate build files
+# Configure
 cmake -B build -S .
 
-# 2. Build the tests executable
+# Build
 cmake --build build
 
-# 3. Run the test suite using CTest
+# Run via CTest
 cd build && ctest -C Debug --output-on-failure
-```
 
-You can also run the test binary directly after building:
-```bash
-./build/Debug/LogicAST_tests.exe
+# Or run the binary directly
+./build/Debug/LogicAST_tests
 ```
 
 ---

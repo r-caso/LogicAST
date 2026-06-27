@@ -1,129 +1,217 @@
 #include <gtest/gtest.h>
 #include <LogicAST/LogicAST.hpp>
-#include <variant>
 #include <memory>
+#include <variant>
 
-namespace talk = iif_sadaf::talk::LogicAST;
+namespace ast = iif_sadaf::talk::LogicAST; // the header lives in namespace ast
 
-// 1. Tests for Term struct
-TEST(LogicASTTest, TermProperties) {
-    talk::Term const_term{"c", talk::Term::Type::CONSTANT};
-    EXPECT_TRUE(const_term.is_constant());
-    EXPECT_FALSE(const_term.is_variable());
-    EXPECT_FALSE(const_term.is_pronoun());
+// ---------------------------------------------------------------------------
+// Test fixture — builds a ParseContext wired for a standard FOL+modal setup.
+// Individual tests can construct their own context if they need different tags.
+// ---------------------------------------------------------------------------
+
+class LogicASTTest : public ::testing::Test {
+protected:
+    ast::ParseContext ctx;
+
+    void SetUp() override {
+        ctx.term_types.register_type("CONSTANT");
+        ctx.term_types.register_type("VARIABLE");
+        ctx.term_types.register_type("PRONOUN");
+
+        ctx.operator_names.register_type("NEGATION");
+        ctx.operator_names.register_type("CONJUNCTION");
+        ctx.operator_names.register_type("DISJUNCTION");
+        ctx.operator_names.register_type("CONDITIONAL");
+        ctx.operator_names.register_type("NECESSITY");
+        ctx.operator_names.register_type("POSSIBILITY");
+
+        ctx.quantifier_names.register_type("UNIVERSAL");
+        ctx.quantifier_names.register_type("EXISTENTIAL");
+
+        ctx.variable_tag = "VARIABLE";
+    }
+
+    // Convenience shorthands matching the old enum-style names.
+    static ast::Operator NEGATION()    { return {"NEGATION",    "¬"}; }
+    static ast::Operator CONJUNCTION() { return {"CONJUNCTION", "∧"}; }
+    static ast::Quantifier UNIVERSAL() { return {"UNIVERSAL",   "∀"}; }
+};
+
+// ---------------------------------------------------------------------------
+// 1. Term
+// ---------------------------------------------------------------------------
+
+TEST_F(LogicASTTest, TermProperties) {
+    ast::Term const_term{"c", "CONSTANT"};
+    EXPECT_TRUE(const_term.is_type("CONSTANT"));
+    EXPECT_FALSE(const_term.is_type("VARIABLE"));
+    EXPECT_FALSE(const_term.is_type("PRONOUN"));
     EXPECT_EQ(const_term.to_string(), "c");
 
-    talk::Term var_term{"x", talk::Term::Type::VARIABLE};
-    EXPECT_FALSE(var_term.is_constant());
-    EXPECT_TRUE(var_term.is_variable());
-    EXPECT_FALSE(var_term.is_pronoun());
+    ast::Term var_term{"x", "VARIABLE"};
+    EXPECT_FALSE(var_term.is_type("CONSTANT"));
+    EXPECT_TRUE(var_term.is_type("VARIABLE"));
+    EXPECT_FALSE(var_term.is_type("PRONOUN"));
     EXPECT_EQ(var_term.to_string(), "x");
 }
 
-// 2. Tests for Atomic expressions
-TEST(LogicASTTest, AtomicExpressionCreation) {
-    auto expr = talk::make_atomic("p");
-    ASSERT_TRUE(std::holds_alternative<talk::Atomic>(expr));
-    EXPECT_EQ(std::get<talk::Atomic>(expr).literal, "p");
-    EXPECT_EQ(std::get<talk::Atomic>(expr).to_string(), "p");
+// ---------------------------------------------------------------------------
+// 2. Atomic
+// ---------------------------------------------------------------------------
+
+TEST_F(LogicASTTest, AtomicExpressionCreation) {
+    auto expr = ast::make_atomic("p");
+    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<ast::Atomic>>(expr));
+    EXPECT_EQ(std::get<std::unique_ptr<ast::Atomic>>(expr)->literal, "p");
+    EXPECT_EQ(std::get<std::unique_ptr<ast::Atomic>>(expr)->to_string(), "p");
 }
 
-// 3. Tests for Unary expressions
-TEST(LogicASTTest, UnaryExpressionCreation) {
-    auto p = talk::make_atomic("p");
-    auto expr = talk::make_unary(talk::Operator::NEGATION, std::move(p));
-    
-    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<talk::Unary>>(expr));
-    const auto& unary = std::get<std::unique_ptr<talk::Unary>>(expr);
-    
-    EXPECT_EQ(unary->op, talk::Operator::NEGATION);
-    ASSERT_TRUE(std::holds_alternative<talk::Atomic>(unary->scope));
-    EXPECT_EQ(std::get<talk::Atomic>(unary->scope).literal, "p");
+// ---------------------------------------------------------------------------
+// 3. Unary
+// ---------------------------------------------------------------------------
+
+TEST_F(LogicASTTest, UnaryExpressionCreation) {
+    auto expr = ast::make_unary(ctx, NEGATION(), ast::make_atomic("p"));
+
+    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<ast::Unary>>(expr));
+    const auto& unary = std::get<std::unique_ptr<ast::Unary>>(expr);
+
+    EXPECT_EQ(unary->op, NEGATION());
+    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<ast::Atomic>>(unary->scope));
+    EXPECT_EQ(std::get<std::unique_ptr<ast::Atomic>>(unary->scope)->literal, "p");
 }
 
-// 4. Tests for Binary expressions
-TEST(LogicASTTest, BinaryExpressionCreation) {
-    auto p = talk::make_atomic("p");
-    auto q = talk::make_atomic("q");
-    auto expr = talk::make_binary(talk::Operator::CONJUNCTION, std::move(p), std::move(q));
-    
-    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<talk::Binary>>(expr));
-    const auto& binary = std::get<std::unique_ptr<talk::Binary>>(expr);
-    
-    EXPECT_EQ(binary->op, talk::Operator::CONJUNCTION);
-    
-    ASSERT_TRUE(std::holds_alternative<talk::Atomic>(binary->lhs));
-    EXPECT_EQ(std::get<talk::Atomic>(binary->lhs).literal, "p");
-    
-    ASSERT_TRUE(std::holds_alternative<talk::Atomic>(binary->rhs));
-    EXPECT_EQ(std::get<talk::Atomic>(binary->rhs).literal, "q");
+// ---------------------------------------------------------------------------
+// 4. Binary
+// ---------------------------------------------------------------------------
+
+TEST_F(LogicASTTest, BinaryExpressionCreation) {
+    auto expr = ast::make_binary(
+        ctx, CONJUNCTION(), ast::make_atomic("p"), ast::make_atomic("q"));
+
+    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<ast::Binary>>(expr));
+    const auto& binary = std::get<std::unique_ptr<ast::Binary>>(expr);
+
+    EXPECT_EQ(binary->op, CONJUNCTION());
+
+    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<ast::Atomic>>(binary->lhs));
+    EXPECT_EQ(std::get<std::unique_ptr<ast::Atomic>>(binary->lhs)->literal, "p");
+
+    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<ast::Atomic>>(binary->rhs));
+    EXPECT_EQ(std::get<std::unique_ptr<ast::Atomic>>(binary->rhs)->literal, "q");
 }
 
-// 5. Tests for Predication expressions
-TEST(LogicASTTest, PredicationExpressionCreation) {
-    talk::Term x{"x", talk::Term::Type::VARIABLE};
-    talk::Term y{"y", talk::Term::Type::VARIABLE};
-    auto expr = talk::make_predication("P", {x, y});
-    
-    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<talk::Predication>>(expr));
-    const auto& pred = std::get<std::unique_ptr<talk::Predication>>(expr);
-    
+// ---------------------------------------------------------------------------
+// 5. Predication
+// ---------------------------------------------------------------------------
+
+TEST_F(LogicASTTest, PredicationExpressionCreation) {
+    ast::Term x{"x", "VARIABLE"};
+    ast::Term y{"y", "VARIABLE"};
+    auto expr = ast::make_predication(ctx, "P", {x, y});
+
+    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<ast::Predication>>(expr));
+    const auto& pred = std::get<std::unique_ptr<ast::Predication>>(expr);
+
     EXPECT_EQ(pred->predicate, "P");
-    ASSERT_EQ(pred->arguments.size(), 2);
+    ASSERT_EQ(pred->arguments.size(), 2u);
     EXPECT_EQ(pred->arguments[0].literal, "x");
     EXPECT_EQ(pred->arguments[1].literal, "y");
 }
 
-// 6. Tests for Identity expressions
-TEST(LogicASTTest, IdentityExpressionCreation) {
-    talk::Term x{"x", talk::Term::Type::VARIABLE};
-    talk::Term c{"c", talk::Term::Type::CONSTANT};
-    auto expr = talk::make_identity(x, c);
-    
-    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<talk::Identity>>(expr));
-    const auto& ident = std::get<std::unique_ptr<talk::Identity>>(expr);
-    
+// ---------------------------------------------------------------------------
+// 6. Identity
+// ---------------------------------------------------------------------------
+
+TEST_F(LogicASTTest, IdentityExpressionCreation) {
+    ast::Term x{"x", "VARIABLE"};
+    ast::Term c{"c", "CONSTANT"};
+    auto expr = ast::make_identity(ctx, x, c);
+
+    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<ast::Identity>>(expr));
+    const auto& ident = std::get<std::unique_ptr<ast::Identity>>(expr);
+
     EXPECT_EQ(ident->lhs.literal, "x");
-    EXPECT_TRUE(ident->lhs.is_variable());
+    EXPECT_TRUE(ident->lhs.is_type("VARIABLE"));
     EXPECT_EQ(ident->rhs.literal, "c");
-    EXPECT_TRUE(ident->rhs.is_constant());
+    EXPECT_TRUE(ident->rhs.is_type("CONSTANT"));
 }
 
-// 7. Tests for Quantification expressions
-TEST(LogicASTTest, QuantificationExpressionCreation) {
-    talk::Term x{"x", talk::Term::Type::VARIABLE};
-    auto p = talk::make_atomic("p");
-    auto expr = talk::make_quantification(talk::Quantifier::UNIVERSAL, x, std::move(p));
-    
-    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<talk::Quantification>>(expr));
-    const auto& quant = std::get<std::unique_ptr<talk::Quantification>>(expr);
-    
-    EXPECT_EQ(quant->quantifier, talk::Quantifier::UNIVERSAL);
+// ---------------------------------------------------------------------------
+// 7. Quantification
+// ---------------------------------------------------------------------------
+
+TEST_F(LogicASTTest, QuantificationExpressionCreation) {
+    ast::Term x{"x", "VARIABLE"};
+    auto expr = ast::make_quantification(ctx, UNIVERSAL(), x, ast::make_atomic("p"));
+
+    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<ast::Quantification>>(expr));
+    const auto& quant = std::get<std::unique_ptr<ast::Quantification>>(expr);
+
+    EXPECT_EQ(quant->quantifier, UNIVERSAL());
     EXPECT_EQ(quant->variable.literal, "x");
-    ASSERT_TRUE(std::holds_alternative<talk::Atomic>(quant->scope));
-    EXPECT_EQ(std::get<talk::Atomic>(quant->scope).literal, "p");
+    ASSERT_TRUE(std::holds_alternative<std::unique_ptr<ast::Atomic>>(quant->scope));
+    EXPECT_EQ(std::get<std::unique_ptr<ast::Atomic>>(quant->scope)->literal, "p");
 }
 
-// 8. Test compile-time visitation (overloaded lambda visitor)
-TEST(LogicASTTest, ExpressionVisitorPatternMatching) {
-    auto expr = talk::make_unary(talk::Operator::NEGATION, talk::make_atomic("p"));
-    
-    // Using a recursive lambda to format the expression
-    auto formatter = [](auto& self, const talk::Expression& e) -> std::string {
-        return std::visit(talk::overloaded {
-            [](const talk::Atomic& node) {
-                return node.literal;
+// ---------------------------------------------------------------------------
+// 8. Registry validation — unknown tags must throw
+// ---------------------------------------------------------------------------
+
+TEST_F(LogicASTTest, UnknownTermTypeThrows) {
+    ast::Term bad{"t", "TRACE"}; // not registered
+    EXPECT_THROW(ast::make_identity(ctx, bad, bad), std::invalid_argument);
+}
+
+TEST_F(LogicASTTest, UnknownOperatorNameThrows) {
+    ast::Operator bad{"BELIEF", "B"};
+    EXPECT_THROW(ast::make_unary(ctx, bad, ast::make_atomic("p")), std::invalid_argument);
+}
+
+TEST_F(LogicASTTest, NonVariableInQuantificationThrows) {
+    ast::Term c{"c", "CONSTANT"};
+    EXPECT_THROW(
+        ast::make_quantification(ctx, UNIVERSAL(), c, ast::make_atomic("p")),
+        std::invalid_argument);
+}
+
+// ---------------------------------------------------------------------------
+// 9. Visitor / overloaded pattern
+// ---------------------------------------------------------------------------
+
+TEST_F(LogicASTTest, ExpressionVisitorPatternMatching) {
+    auto expr = ast::make_unary(ctx, NEGATION(), ast::make_atomic("p"));
+
+    auto formatter = [](auto& self, const ast::Expression& e) -> std::string {
+        return std::visit(ast::overloaded{
+            [](const std::unique_ptr<ast::Atomic>& node) {
+                return node->literal;
             },
-            [&self](const std::unique_ptr<talk::Unary>& node) {
-                std::string op = (node->op == talk::Operator::NEGATION) ? "¬" : "";
-                return op + self(self, node->scope);
+            [&self](const std::unique_ptr<ast::Unary>& node) {
+                return node->op.literal + self(self, node->scope);
             },
             [](const auto&) -> std::string {
                 return "unhandled";
             }
         }, e);
     };
-    
-    std::string formatted = formatter(formatter, expr);
-    EXPECT_EQ(formatted, "¬p");
+
+    EXPECT_EQ(formatter(formatter, expr), "¬p");
+}
+
+// ---------------------------------------------------------------------------
+// 10. Extended term type (open-type extensibility check)
+// ---------------------------------------------------------------------------
+
+TEST_F(LogicASTTest, ExtendedTermTypeRegistration) {
+    ctx.term_types.register_type("TRACE");
+
+    ast::Term trace{"t_i", "TRACE"};
+    ast::Term x{"x", "VARIABLE"};
+
+    // A trace can appear as an argument without throwing.
+    EXPECT_NO_THROW(ast::make_predication(ctx, "Move", {trace, x}));
+    EXPECT_TRUE(trace.is_type("TRACE"));
+    EXPECT_FALSE(trace.is_type("VARIABLE"));
 }
