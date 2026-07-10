@@ -60,37 +60,8 @@ install(FILES
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/LogicAST
 )
 
-# Unit Testing & LSP Translation Unit
+# Unit Testing
 if(PROJECT_IS_TOP_LEVEL)
     enable_testing()
-
-    # Fetch GoogleTest
-    include(FetchContent)
-    FetchContent_Declare(
-        googletest
-        URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.zip
-    )
-    # Prevent GTest from overriding MSVC runtime settings
-    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-    
-    FetchContent_MakeAvailable(googletest)
-
-    # Test Executable
-    add_executable(LogicAST_tests
-        tests/expression_test.cpp
-    )
-
-    # Link libraries
-    target_link_libraries(LogicAST_tests
-        PRIVATE
-            LogicAST
-            gtest_main
-    )
-
-    # Compile settings for tests
-    target_compile_features(LogicAST_tests PRIVATE cxx_std_23)
-
-    # Register with CTest
-    include(GoogleTest)
-    gtest_discover_tests(LogicAST_tests)
+    add_subdirectory(tests)
 endif()
