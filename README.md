@@ -254,6 +254,22 @@ find_package(LogicAST REQUIRED)
 target_link_libraries(MyProjectTarget PRIVATE LogicAST::LogicAST)
 ```
 
+### 4. Using cmake presets
+
+There are a few presets available for building and non-system-wide installation. Supported platforms are Windows x64, Linux x64, MacOS arm and x64, and FreeBSD x64. Just issue:
+
+```bash
+cmake --preset {PLATFORM}-{BUILD_TYPE}
+cmake --install out/build/{PLATFORM}-{BULID_TYPE}
+```
+
+For example, to install on Linux to `./out/install/windows-debug`, issue:
+
+```bash
+cmake --preset linux-debug
+cmake --install out/build/linux-debug
+```
+
 ---
 
 ## Testing
@@ -272,6 +288,15 @@ cd build && ctest -C Debug --output-on-failure
 
 # Or run the binary directly
 ./build/Debug/LogicAST_tests
+```
+
+Using presets:
+
+```bash
+cmake --preset linux-debug
+cmake --build --preset linux-debug
+ctest --perset linux-debug
+
 ```
 
 ---
