@@ -280,6 +280,38 @@ inline Expression make_quantification(
             ctx.variable_tag + "\"), got \"" + variable.type + "\".");
     return std::make_unique<Quantification>(
         std::move(quantifier), std::move(variable), std::move(scope));
+	// ---------------------------------------------------------------------------
+	// Query functions
+	// ---------------------------------------------------------------------------
+
+	inline bool is_atomic(const Expression& expr)
+	{
+		return std::holds_alternative<std::unique_ptr<Atomic>>(expr);
+	}
+
+	inline bool is_predication(const Expression& expr)
+	{
+		return std::holds_alternative<std::unique_ptr<Predication>>(expr);
+	}
+
+	inline bool is_identity(const Expression& expr)
+	{
+		return std::holds_alternative<std::unique_ptr<Identity>>(expr);
+	}
+
+	inline bool is_unary(const Expression& expr)
+	{
+		return std::holds_alternative<std::unique_ptr<Unary>>(expr);
+	}
+
+	inline bool is_binary(const Expression& expr)
+	{
+		return std::holds_alternative<std::unique_ptr<Binary>>(expr);
+	}
+
+	inline bool is_quantification(const Expression& expr)
+	{
+		return std::holds_alternative<std::unique_ptr<Quantification>>(expr);
 }
 
 	// ---------------------------------------------------------------------------
