@@ -8,9 +8,8 @@ It represents AST nodes as value types wrapped in a standard `std::variant`, pro
 
 ## Features
 
-- **Pure Header-Only Library:** Trivial integration, zero compiled symbol linkage or DLL export issues.
 - **Modern Value Semantics:** Uses `std::variant` and smart pointers (`std::unique_ptr`) to define recursion with strong single-ownership semantics.
-- **Open, Runtime-Extensible Type System:** Term types (variable, constant, pronoun, trace, …), operator names (negation, necessity, belief, …), and quantifier names (universal, existential, most, …) are registered at runtime via `TypeRegistry`. No enums, no recompilation to add a new logical category.
+- **Open, Runtime-Extensible Type System:** Term types (*variable*, *constant*, *pronoun*, *trace*, …), operator names (*negation*, *necessity*, *belief*, …), and quantifier names (*universal*, *existential*, *most*, …) are registered at runtime via `TypeRegistry`.
 - **Validated Construction:** All type tags are validated against their registry at node-construction time. Unknown tags throw `std::invalid_argument` immediately rather than silently propagating into inference.
 - **AST Nodes** for:
   - **Atomic Propositions** (`Atomic`)
@@ -18,7 +17,7 @@ It represents AST nodes as value types wrapped in a standard `std::variant`, pro
   - **Predicates and Terms** (`Predication`, `Term`)
   - **Logical Connectives and Modalities** (`Unary` and `Binary` operators)
   - **Quantified Formulas** (`Quantification`)
-- **Extensible Visitor Pattern:** No boilerplate base classes; write custom visitor engines using compile-time static dispatch (`std::visit` and the built-in `overloaded` utility helper).
+- **Extensible Visitor Pattern:** supports custom visitors using compile-time static dispatch (`std::visit` and the built-in `overloaded` utility helper).
 
 ---
 
@@ -128,6 +127,25 @@ All recursive nodes are behind `unique_ptr` to keep `sizeof(Expression)` bounded
 
 All factory functions throw `std::invalid_argument` if any type tag is not registered in `ctx`, or if `make_quantification` receives a non-variable term.
 
+### Query Functions
+
+The library contains query functions for determining the syntactic type wrapped in the `Expression` variant:
+
+- `bool is_atomic(const Expression& expr)`
+- `bool is_predication(const Expression& expr)`
+- `bool is_identity(const Expression& expr)`
+- `bool is_unary(const Expression& expr)`
+- `bool is_binary(const Expression& expr)`
+- `bool is_quantification(const Expression& expr)`
+
+### Cloning
+
+The library provides a cloning function: `Expression clone(const Expression& expr)`. To clone an expression, just issue:
+
+```cpp
+auto cloned = clone(expr); // for expr an Expression
+```
+
 ---
 
 ## Usage Example
@@ -135,8 +153,9 @@ All factory functions throw `std::invalid_argument` if any type tag is not regis
 The following example constructs the formula $\forall x\, (P(x) \land \neg Q(x))$ and pretty-prints it using a custom visitor:
 
 ```cpp
-#include <iostream>
 #include <format>
+#include <iostream>
+
 #include <LogicAST/LogicAST.hpp>
 
 // Set up language context.
@@ -216,7 +235,7 @@ include(FetchContent)
 FetchContent_Declare(
     LogicAST
     GIT_REPOSITORY https://github.com/r-caso/LogicAST.git
-    GIT_TAG        v1.0.0
+    GIT_TAG        v1.1.0
 )
 FetchContent_MakeAvailable(LogicAST)
 ```
@@ -256,7 +275,7 @@ target_link_libraries(MyProjectTarget PRIVATE LogicAST::LogicAST)
 
 ### 4. Using cmake presets
 
-There are a few presets available for building and non-system-wide installation. Supported platforms are Windows x64, Linux x64, MacOS arm and x64, and FreeBSD x64. Just issue:
+There are a few presets available for building tests, and for non-system-wide installation. Supported platforms are Windows x64, Linux x64, MacOS arm and x64, and FreeBSD x64. Just issue:
 
 ```bash
 cmake --preset {PLATFORM}-{BUILD_TYPE}
@@ -296,7 +315,6 @@ Using presets:
 cmake --preset linux-debug
 cmake --build --preset linux-debug
 ctest --perset linux-debug
-
 ```
 
 ---
