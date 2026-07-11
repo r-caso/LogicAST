@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
-#include <LogicAST/LogicAST.hpp>
+
 #include <memory>
 #include <variant>
+
+#include <LogicAST/LogicAST.hpp>
 
 namespace ast = iif_sadaf::talk::LogicAST; // the header lives in namespace ast
 
