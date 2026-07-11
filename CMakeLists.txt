@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 project(LogicAST
-    VERSION 1.0.0
+    VERSION 1.1.0
     DESCRIPTION "C++ Abstract Syntax Tree library for logical expressions"
     HOMEPAGE_URL "https://github.com/r-caso/LogicAST"
     LANGUAGES CXX
