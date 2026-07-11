@@ -282,4 +282,31 @@ inline Expression make_quantification(
         std::move(quantifier), std::move(variable), std::move(scope));
 }
 
+	// ---------------------------------------------------------------------------
+	// Expressiong cloning function
+	// ---------------------------------------------------------------------------
+
+	inline Expression clone(const Expression& expression)
+	{
+		return std::visit(overloaded{
+			[&](const std::unique_ptr<Atomic>& a) -> Expression {
+				return std::make_unique<Atomic>(a->literal);
+			},
+			[&](const std::unique_ptr<Identity>& i) -> Expression {
+				return std::make_unique<Identity>(i->lhs, i->rhs);
+			},
+			[&](const std::unique_ptr<Predication>& p) -> Expression {
+				return std::make_unique<Predication>(p->predicate, p->arguments);
+			},
+			[&](const std::unique_ptr<Unary>& u) -> Expression {
+				return std::make_unique<Unary>(u->op, clone(u->scope));
+			},
+			[&](const std::unique_ptr<Binary>& b) -> Expression {
+				return std::make_unique<Binary>(b->op, clone(b->lhs), clone(b->rhs));
+			},
+			[&](const std::unique_ptr<Quantification>& q) -> Expression {
+				return std::make_unique<Quantification>(q->quantifier, q->variable, clone(q->scope));
+			}
+		}, expression);
+	}
 } // namespace iif_sadaf::talk::LogicAST
